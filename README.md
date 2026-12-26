@@ -1,5 +1,9 @@
 # Lorenz butterfly wallpapers
 
+> **This project moved to [mathscape](https://github.com/msharara1998/mathscape).**
+> It makes the same pictures with `mathscape lorenz`, and it has more shapes and colors.
+> This repo stays online, but new work happens there.
+
 Create desktop and phone wallpapers from the Lorenz attractor, a famous shape in mathematics that looks like a butterfly.
 
 ![Cyan and gold lines that loop around two wings on a dark blue background](images/classic.webp)
