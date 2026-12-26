@@ -1,389 +1,182 @@
+"""Drawing of simulated Lorenz paths as a wallpaper image."""
 
-import matplotlib.pyplot as plt
+import math
+from dataclasses import dataclass
+
 import numpy as np
+from matplotlib.axes import Axes
+from matplotlib.backends.backend_agg import FigureCanvasAgg
+from matplotlib.figure import Figure
 from PIL import Image, ImageFilter
 
-# ============================================================
-# Configuration
-# ============================================================
+from lorentz_butterfly.simulation import FloatArray
+from lorentz_butterfly.themes import Theme
 
-WIDTH: int = 1920
-HEIGHT: int = 1080
+# Line widths and point sizes below were tuned on a 3840x2160 canvas at this DPI.
+REFERENCE_DPI = 100
+REFERENCE_PIXELS = 3840 * 2160
 
-# Render at 2x resolution, then downsample for cleaner antialiasing
-SCALE: int = 2
-RENDER_W: int = WIDTH * SCALE
-RENDER_H: int = HEIGHT * SCALE
+# Slightly flattens the butterfly.
+Z_STRETCH = 0.98
 
-BG: str = "#0b1020"
-CYAN: str = "#00c7d8"
-GOLD: str = "#e5ad00"
+# The outermost 0.5 % on each side is ignored when framing the picture, so that
+# a few wide loops do not shrink everything else.
+FRAME_PERCENTILES = (0.5, 99.5)
+X_PADDING = 0.06
+Z_PADDING = 0.08
 
-# Set the counter-clockwise rotation angle here
-ROTATION_ANGLE: float = 20.0
+AXIS_TICKS = 7
+# Half the length of a tick, as a share of the attractor width.
+TICK_HALF_WIDTH = 0.015
 
-# Lorenz parameters
-SIGMA: float = 10.0
-RHO: float = 28.0
-BETA: float = 8.0 / 3.0
-
-# Image version
-VERSION: str = "2.2"
+GLOW_RADIUS = 7
+# Size relative to GLOW_RADIUS and opacity of each soft ring, outside first.
+GLOW_HALOS = ((4.0, 0.07), (2.5, 0.12))
+# Path number and position along that path (0 to 1) of the two glowing points.
+GLOW_POSITIONS = ((4, 0.43), (7, 0.72))
 
 
-# ============================================================
-# Helper Functions
-# ============================================================
+@dataclass(frozen=True, slots=True)
+class RenderSettings:
+    """Size and look of the image.
 
-def rotate_2d(
-    x: float | np.ndarray, 
-    z: float | np.ndarray, 
-    angle_degrees: float
-) -> tuple[float | np.ndarray, float | np.ndarray]:
-    """Rotates 2D coordinates counter-clockwise.
+    Attributes:
+        width: Width of the final image in pixels.
+        height: Height of the final image in pixels.
+        scale: The picture is drawn this many times larger and then shrunk,
+            which gives smoother lines.
+        rotation: Counter-clockwise rotation in degrees.
+        theme: Colours to use.
+    """
+
+    width: int
+    height: int
+    scale: int
+    rotation: float
+    theme: Theme
+
+
+def render_wallpaper(trajectories: FloatArray, settings: RenderSettings) -> Image.Image:
+    """Draw the paths and return the finished image.
 
     Args:
-        x (Union[float, np.ndarray]): The x-coordinate(s) to rotate.
-        z (Union[float, np.ndarray]): The z-coordinate(s) to rotate.
-        angle_degrees (float): The angle of rotation in degrees.
+        trajectories: Array of shape (paths, steps, 3) from the simulation.
+        settings: Size and look of the image.
 
     Returns:
-        Tuple[Union[float, np.ndarray], Union[float, np.ndarray]]: 
-            A tuple containing the rotated x and z coordinates.
+        An RGB image of exactly the requested size.
     """
-    angle_rad: float = np.radians(angle_degrees)
-    c: float = np.cos(angle_rad)
-    s: float = np.sin(angle_rad)
-    return x * c - z * s, x * s + z * c
+    figure = _create_figure(settings)
+    axes = figure.add_axes((0, 0, 1, 1))
+    axes.set_axis_off()
+
+    x = trajectories[..., 0]
+    z = trajectories[..., 2] * Z_STRETCH
+    rotated_x, rotated_z = _rotate(x, z, settings.rotation)
+    axes.set_xlim(_padded_limits(rotated_x, X_PADDING))
+    axes.set_ylim(_padded_limits(rotated_z, Z_PADDING))
+
+    _draw_centre_axis(axes, x, z, settings)
+    _draw_paths(axes, rotated_x, rotated_z, settings.theme)
+    _draw_glowing_points(axes, rotated_x, rotated_z, settings.theme)
+
+    canvas = FigureCanvasAgg(figure)
+    canvas.draw()
+    image = Image.fromarray(np.asarray(canvas.buffer_rgba())).convert("RGB")
+    image = image.resize((settings.width, settings.height), Image.Resampling.LANCZOS)
+    # Shrinking softens the thin lines a little; this brings the edges back.
+    return image.filter(ImageFilter.UnsharpMask(radius=0.5, percent=45, threshold=2))
 
 
-def lorenz(x: float, y: float, z: float) -> np.ndarray:
-    """Computes the instantaneous derivatives for the Lorenz system.
-
-    Args:
-        x (float): The x-coordinate of the system state.
-        y (float): The y-coordinate of the system state.
-        z (float): The z-coordinate of the system state.
-
-    Returns:
-        np.ndarray: An array containing the derivatives [dx, dy, dz].
-    """
-    dx: float = SIGMA * (y - x)
-    dy: float = x * (RHO - z) - y
-    dz: float = x * y - BETA * z
-    return np.array([dx, dy, dz], dtype=np.float64)
+def _create_figure(settings: RenderSettings) -> Figure:
+    """Create an empty figure at the enlarged drawing size."""
+    width = settings.width * settings.scale
+    height = settings.height * settings.scale
+    # Matplotlib measures lines and points in physical units. Tying the DPI to
+    # the canvas size keeps their proportions the same at every resolution.
+    dpi = REFERENCE_DPI * math.sqrt(width * height / REFERENCE_PIXELS)
+    # Matplotlib rounds the pixel size down. The tiny extra keeps 2560 from
+    # turning into 2559.999... and losing a column.
+    figsize = ((width + 1e-9) / dpi, (height + 1e-9) / dpi)
+    return Figure(figsize=figsize, dpi=dpi, facecolor=settings.theme.background)
 
 
-def rk4_step(state: np.ndarray, dt: float) -> np.ndarray:
-    """Performs one fourth-order Runge-Kutta integration step.
-
-    Args:
-        state (np.ndarray): The current state of the system [x, y, z].
-        dt (float): The time step for integration.
-
-    Returns:
-        np.ndarray: The next state of the system after time step dt.
-    """
-    k1: np.ndarray = lorenz(*state)
-    k2: np.ndarray = lorenz(*(state + 0.5 * dt * k1))
-    k3: np.ndarray = lorenz(*(state + 0.5 * dt * k2))
-    k4: np.ndarray = lorenz(*(state + dt * k3))
-
-    return state + (dt / 6.0) * (k1 + 2.0 * k2 + 2.0 * k3 + k4)
+def _rotate(
+    x: FloatArray, z: FloatArray, angle_degrees: float
+) -> tuple[FloatArray, FloatArray]:
+    """Rotate points counter-clockwise around the origin."""
+    angle = np.radians(angle_degrees)
+    cos, sin = np.cos(angle), np.sin(angle)
+    return x * cos - z * sin, x * sin + z * cos
 
 
-def generate_trajectory(
-    initial_state: tuple[float, float, float],
-    dt: float = 0.005,
-    burn_in: int = 3000,
-    steps: int = 3000,
-) -> np.ndarray:
-    """Generates a Lorenz trajectory.
-    
-    Removes the initial transient (burn-in phase) so the trajectory
-    settles onto the attractor before recording points.
-
-    Args:
-        initial_state (Tuple[float, float, float]): The starting (x, y, z) coordinates.
-        dt (float, optional): The integration time step. Defaults to 0.005.
-        burn_in (int, optional): Number of initial steps to discard. Defaults to 3000.
-        steps (int, optional): Number of steps to record in the output. Defaults to 3000.
-
-    Returns:
-        np.ndarray: An array of shape (steps, 3) containing the trajectory coordinates.
-    """
-    state: np.ndarray = np.array(initial_state, dtype=np.float64)
-
-    # Remove transient
-    for _ in range(burn_in):
-        state = rk4_step(state, dt)
-
-    trajectory: np.ndarray = np.empty((steps, 3), dtype=np.float64)
-
-    for i in range(steps):
-        state = rk4_step(state, dt)
-        trajectory[i] = state
-
-    return trajectory
+def _padded_limits(values: FloatArray, padding: float) -> tuple[float, float]:
+    """Return the range of the values, widened by a share of its length."""
+    low, high = np.percentile(values, FRAME_PERCENTILES)
+    margin = (high - low) * padding
+    return float(low - margin), float(high + margin)
 
 
-# ============================================================
-# Generate many very similar trajectories
-# ============================================================
-
-seeds: list[tuple[float, float, float]] = [
-    (0.1, 1.0, 1.05),
-    (0.2, 1.0, 1.10),
-    (0.3, 1.0, 1.15),
-    (0.4, 1.0, 1.20),
-    (0.5, 1.0, 1.25),
-    (0.6, 1.0, 1.30),
-    (0.7, 1.0, 1.35),
-    (0.8, 1.0, 1.40),
-    (0.9, 1.0, 1.45),
-    (1.0, 1.0, 1.50),
-    (1.1, 1.0, 1.55),
-    (1.2, 1.0, 1.60),
-    (1.3, 1.0, 1.65),
-    (1.4, 1.0, 1.70),
-]
-
-trajectories: list[np.ndarray] = [generate_trajectory(seed) for seed in seeds]
-
-# Apply scaling and rotation to trajectories
-rotated_trajectories: list[tuple[np.ndarray, np.ndarray]] = []
-for trajectory in trajectories:
-    x: np.ndarray = trajectory[:, 0] * 1.00
-    z: np.ndarray = trajectory[:, 2] * 0.98
-    x_rot, z_rot = rotate_2d(x, z, ROTATION_ANGLE)
-    rotated_trajectories.append((x_rot, z_rot))
-
-# ============================================================
-# Figure
-# ============================================================
-
-plt.rcParams["figure.facecolor"] = BG
-plt.rcParams["axes.facecolor"] = BG
-
-fig: plt.Figure = plt.figure(
-    figsize=(RENDER_W / 100, RENDER_H / 100),
-    dpi=100,
-    facecolor=BG,
-)
-
-ax: plt.Axes = fig.add_axes([0, 0, 1, 1])
-ax.set_facecolor(BG)
-
-# ------------------------------------------------------------
-# Set limits based on rotated coordinates
-# ------------------------------------------------------------
-
-all_x: np.ndarray = np.concatenate([t[0] for t in rotated_trajectories])
-all_z: np.ndarray = np.concatenate([t[1] for t in rotated_trajectories])
-
-x_min: float
-x_max: float
-z_min: float
-z_max: float
-
-x_min, x_max = np.percentile(all_x, [0.5, 99.5])
-z_min, z_max = np.percentile(all_z, [0.5, 99.5])
-
-# Slight expansion
-x_pad: float = (x_max - x_min) * 0.06
-z_pad: float = (z_max - z_min) * 0.08
-
-x_min -= x_pad
-x_max += x_pad
-z_min -= z_pad
-z_max += z_pad
-
-ax.set_xlim(x_min, x_max)
-ax.set_ylim(z_min, z_max)
-
-# ------------------------------------------------------------
-# Rotate and plot the central vertical axis & ticks
-# ------------------------------------------------------------
-
-unrot_x: np.ndarray = np.concatenate([t[:, 0] * 1.00 for t in trajectories])
-unrot_z: np.ndarray = np.concatenate([t[:, 2] * 0.98 for t in trajectories])
-ux_min: float
-ux_max: float
-uz_min: float
-uz_max: float
-
-ux_min, ux_max = np.percentile(unrot_x, [0.5, 99.5])
-uz_min, uz_max = np.percentile(unrot_z, [0.5, 99.5])
-
-# Pad original axis bounds
-uz_min -= (uz_max - uz_min) * 0.08
-uz_max += (uz_max - uz_min) * 0.08
-ux_pad: float = (ux_max - ux_min) * 0.06
-
-center_x: float = 0.0
-
-# Rotate main axis line
-rot_axis_x: np.ndarray
-rot_axis_z: np.ndarray
-
-rot_axis_x, rot_axis_z = rotate_2d(
-    np.array([center_x, center_x]), 
-    np.array([uz_min, uz_max]), 
-    ROTATION_ANGLE
-)
-
-ax.plot(
-    rot_axis_x,
-    rot_axis_z,
-    color="#192238",
-    linewidth=1.0,
-    alpha=0.9,
-    zorder=0,
-)
-
-# Rotate tick marks
-tick_values: np.ndarray = np.linspace(uz_min, uz_max, 7)
-tick_width: float = (ux_max - ux_min + 2 * ux_pad) * 0.015
-
-for y in tick_values:
-    t_x: np.ndarray = np.array([center_x - tick_width, center_x + tick_width])
-    t_y: np.ndarray = np.array([y, y])
-    rt_x, rt_z = rotate_2d(t_x, t_y, ROTATION_ANGLE)
-    
-    ax.plot(
-        rt_x,
-        rt_z,
-        color="#192238",
-        linewidth=1.0,
-        alpha=0.8,
-        zorder=0,
-    )
-
-# ============================================================
-# Draw rotated trajectories
-# ============================================================
-
-for i, (x_rot, z_rot) in enumerate(rotated_trajectories):
-    # Alternate cyan and gold
-    color: str = CYAN if i % 2 == 0 else GOLD
-
-    ax.plot(
-        x_rot,
-        z_rot,
-        color=color,
-        linewidth=1.25 * SCALE / 2,
-        alpha=0.90,
-        solid_capstyle="round",
-        solid_joinstyle="round",
-        zorder=2,
-    )
-
-# ============================================================
-# Add two highlighted points (Rotated)
-# ============================================================
-
-left_traj: np.ndarray = trajectories[4]
-right_traj: np.ndarray = trajectories[7]
-
-left_idx: int = int(len(left_traj) * 0.43)
-right_idx: int = int(len(right_traj) * 0.72)
-
-left_point: np.ndarray = left_traj[left_idx]
-right_point: np.ndarray = right_traj[right_idx]
-
-# Apply scaling and rotate the glowing points
-lx_rot: float
-lz_rot: float
-rx_rot: float
-rz_rot: float
-
-lx_rot, lz_rot = rotate_2d(left_point[0] * 1.00, left_point[2] * 0.98, ROTATION_ANGLE)
-rx_rot, rz_rot = rotate_2d(right_point[0] * 1.00, right_point[2] * 0.98, ROTATION_ANGLE)
-
-
-def glow_point(
-    x: float, 
-    y: float, 
-    color: str, 
-    radius: int = 9
+def _draw_centre_axis(
+    axes: Axes, x: FloatArray, z: FloatArray, settings: RenderSettings
 ) -> None:
-    """Draws a multi-layered glowing scatter point on the current axes.
+    """Draw the faint line with ticks that runs between the two wings."""
+    left, right = _padded_limits(x, X_PADDING)
+    bottom, top = _padded_limits(z, Z_PADDING)
+    tick = (right - left) * TICK_HALF_WIDTH
 
-    Args:
-        x (float): The x-coordinate of the point.
-        y (float): The y-coordinate of the point.
-        color (str): The hex color string for the glow.
-        radius (int, optional): The base radius of the point. Defaults to 9.
-    """
-    # Outer glow
-    ax.scatter(
-        [x], [y], s=(radius * 4) ** 2,
-        color=color, alpha=0.07, linewidths=0, zorder=5,
-    )
-    # Inner glow
-    ax.scatter(
-        [x], [y], s=(radius * 2.5) ** 2,
-        color=color, alpha=0.12, linewidths=0, zorder=6,
-    )
-    # Core
-    ax.scatter(
-        [x], [y], s=radius**2,
-        color=color, edgecolors="none", zorder=7,
-    )
+    segments = [((0.0, 0.0), (bottom, top), 0.9)]
+    segments += [
+        ((-tick, tick), (level, level), 0.8)
+        for level in np.linspace(bottom, top, AXIS_TICKS)
+    ]
+    for segment_x, segment_z, alpha in segments:
+        axes.plot(
+            *_rotate(np.array(segment_x), np.array(segment_z), settings.rotation),
+            color=settings.theme.axis,
+            linewidth=1.0,
+            alpha=alpha,
+            zorder=0,
+        )
 
 
-glow_point(lx_rot, lz_rot, CYAN, radius=7)
-glow_point(rx_rot, rz_rot, "#ffc400", radius=7)
+def _draw_paths(axes: Axes, x: FloatArray, z: FloatArray, theme: Theme) -> None:
+    """Draw every path, switching between the two line colours."""
+    for index, (path_x, path_z) in enumerate(zip(x, z, strict=True)):
+        axes.plot(
+            path_x,
+            path_z,
+            color=theme.lines[index % 2],
+            linewidth=1.25,
+            alpha=0.9,
+            solid_capstyle="round",
+            solid_joinstyle="round",
+            zorder=2,
+        )
 
 
-# ============================================================
-# Remove everything except the artwork
-# ============================================================
-
-ax.set_axis_off()
-
-# Save high-resolution intermediate
-tmp_file: str = f"lorenz_wallpaper_{VERSION}_2x.png"
-
-fig.savefig(
-    tmp_file,
-    dpi=100,
-    facecolor=BG,
-    edgecolor="none",
-    bbox_inches=None,
-    pad_inches=0,
-)
-
-plt.close(fig)
-
-# ============================================================
-# Downsample to exact 1920x1080
-# ============================================================
-
-img: Image.Image = Image.open(tmp_file).convert("RGB")
-
-img = img.resize(
-    (WIDTH, HEIGHT),
-    Image.Resampling.LANCZOS,
-)
-
-# Optional extremely subtle sharpening
-img = img.filter(
-    ImageFilter.UnsharpMask(
-        radius=0.5,
-        percent=45,
-        threshold=2,
-    )
-)
-
-output_file: str = f"lorenz_fullhd_wallpaper_{VERSION}.png"
-
-img.save(
-    output_file,
-    format="PNG",
-    optimize=True,
-)
-
-print(f"Saved: {output_file}")
-print(f"Resolution: {WIDTH}x{HEIGHT}")
-print(f"Rotation: {ROTATION_ANGLE}°")
+def _draw_glowing_points(
+    axes: Axes, x: FloatArray, z: FloatArray, theme: Theme
+) -> None:
+    """Mark one position on each of two paths with a soft glow."""
+    paths, steps = x.shape
+    for (path, position), color in zip(GLOW_POSITIONS, theme.glows, strict=True):
+        point = min(path, paths - 1), int(steps * position)
+        for size, alpha in GLOW_HALOS:
+            axes.scatter(
+                x[point],
+                z[point],
+                s=(GLOW_RADIUS * size) ** 2,
+                color=color,
+                alpha=alpha,
+                linewidths=0,
+                zorder=5,
+            )
+        axes.scatter(
+            x[point],
+            z[point],
+            s=GLOW_RADIUS**2,
+            color=color,
+            edgecolors="none",
+            zorder=6,
+        )

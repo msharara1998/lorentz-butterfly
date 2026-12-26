@@ -1,9 +1,16 @@
 [project]
 name = "lorentz-butterfly"
 version = "0.1.0"
-description = "Add your description here"
+description = "Create wallpapers from the Lorenz attractor, the butterfly of chaos theory"
 readme = "README.md"
 requires-python = ">=3.12"
+keywords = ["lorenz-attractor", "butterfly-effect", "chaos-theory", "wallpaper", "generative-art"]
+classifiers = [
+    "Environment :: Console",
+    "Programming Language :: Python :: 3",
+    "Topic :: Artistic Software",
+    "Topic :: Scientific/Engineering :: Visualization",
+]
 dependencies = [
     "matplotlib>=3.11.2",
     "numpy>=2.5.3",
@@ -11,13 +18,41 @@ dependencies = [
 ]
 
 [project.scripts]
-lorentz-butterfly = "lorentz_butterfly:main"
+lorentz-butterfly = "lorentz_butterfly.cli:main"
+
+[project.urls]
+Repository = "https://github.com/msharara1998/lorentz-butterfly"
 
 [build-system]
-requires = ["uv_build>=0.12.22,<0.13.0"]
+requires = ["uv_build>=0.13.9,<0.14.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
     "ruff>=0.16.10",
+    "ty>=1.5.0",
 ]
+
+[tool.ruff.lint]
+select = [
+    "A",    # names that hide builtins
+    "ANN",  # type annotations
+    "ARG",  # unused arguments
+    "B",    # likely bugs
+    "C4",   # comprehensions
+    "D",    # docstrings
+    "E",    # code style
+    "F",    # errors
+    "I",    # import order
+    "N",    # naming
+    "NPY",  # numpy
+    "PTH",  # pathlib
+    "RET",  # return statements
+    "RUF",  # ruff's own rules
+    "SIM",  # simplifications
+    "UP",   # modern syntax
+    "W",    # whitespace
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
