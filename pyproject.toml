@@ -3,6 +3,8 @@ name = "lorentz-butterfly"
 version = "0.1.0"
 description = "Create wallpapers from the Lorenz attractor, the butterfly of chaos theory"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.12"
 keywords = ["lorenz-attractor", "butterfly-effect", "chaos-theory", "wallpaper", "generative-art"]
 classifiers = [

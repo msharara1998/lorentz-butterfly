@@ -160,3 +160,7 @@ uv run ty check
 ## See also
 
 [julia-sets](https://github.com/msharara1998/julia-sets) makes wallpapers from another famous family of shapes in mathematics.
+
+## License
+
+Free to use, change and share under the [MIT License](LICENSE).
