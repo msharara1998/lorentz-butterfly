@@ -2,7 +2,7 @@
 
 Create desktop and phone wallpapers from the Lorenz attractor, a famous shape in mathematics that looks like a butterfly.
 
-![Cyan and gold lines that loop around two wings on a dark blue background](images/classic.png)
+![Cyan and gold lines that loop around two wings on a dark blue background](images/classic.webp)
 
 ## What is this shape?
 
@@ -33,7 +33,7 @@ Then close the terminal and open a new one. The [uv installation guide](https://
 
 ## Quick start
 
-1. Download the project. It is about 45 MB, because it includes example images.
+1. Download the project. It is about 11 MB.
 
    ```bash
    git clone --depth 1 https://github.com/msharara1998/lorentz-butterfly.git
@@ -61,11 +61,11 @@ Then close the terminal and open a new one. The [uv installation guide](https://
 
 ## Gallery
 
-Each command creates exactly the picture above it.
+Each command creates the picture above it. The images here are small previews. The command creates the full 1920x1080 picture.
 
 ### Ember
 
-![Orange and yellow butterfly with two even wings on a near-black background](images/ember.png)
+![Orange and yellow butterfly with two even wings on a near-black background](images/ember.webp)
 
 ```bash
 uv run lorentz-butterfly --theme ember --rotation 0 --trajectories 10 --output ember.png
@@ -73,7 +73,7 @@ uv run lorentz-butterfly --theme ember --rotation 0 --trajectories 10 --output e
 
 ### Neon
 
-![Pink and light blue wings, one wide and one tall, on a dark purple background](images/neon.png)
+![Pink and light blue wings, one wide and one tall, on a dark purple background](images/neon.webp)
 
 ```bash
 uv run lorentz-butterfly --theme neon --rotation 160 --rho 45 --trajectories 10 --output neon.png
@@ -81,7 +81,7 @@ uv run lorentz-butterfly --theme neon --rotation 160 --rho 45 --trajectories 10 
 
 ### Aurora
 
-![Two narrow green and violet wings that stretch to the right on a dark teal background](images/aurora.png)
+![Two narrow green and violet wings that stretch to the right on a dark teal background](images/aurora.webp)
 
 ```bash
 uv run lorentz-butterfly --theme aurora --rotation 200 --sigma 5 --rho 40 --trajectories 8 --output aurora.png
@@ -89,7 +89,7 @@ uv run lorentz-butterfly --theme aurora --rotation 200 --sigma 5 --rho 40 --traj
 
 ### Moonlight
 
-![Thin white and grey-blue loops, one wing above the other, on a black background](images/moonlight.png)
+![Thin white and grey-blue loops, one wing above the other, on a black background](images/moonlight.webp)
 
 ```bash
 uv run lorentz-butterfly --theme moonlight --rotation 90 --beta 1 --trajectories 6 --output moonlight.png
@@ -97,7 +97,7 @@ uv run lorentz-butterfly --theme moonlight --rotation 90 --beta 1 --trajectories
 
 ### Paper
 
-![Navy and brick red lines on a cream background](images/paper.png)
+![Navy and brick red lines on a cream background](images/paper.webp)
 
 ```bash
 uv run lorentz-butterfly --theme paper --rotation 70 --rho 35 --trajectories 8 --output paper.png
