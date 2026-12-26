@@ -11,3 +11,6 @@ wheels/
 
 # Wallpapers made in the project folder; the examples in images/ are kept
 /*.png
+/*.jpg
+/*.jpeg
+/*.webp

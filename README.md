@@ -111,9 +111,11 @@ All options are optional. You can combine them in any order.
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| `--output` | `lorenz_wallpaper.png` | Name of the PNG file. An existing file with this name is replaced. |
-| `--width` | `1920` | Width in pixels. |
-| `--height` | `1080` | Height in pixels. |
+| `--output` | `lorenz_wallpaper.png` | Name of the image file. An existing file with this name is replaced. |
+| `--format` | `png` | Image type: `png`, `jpg`, `jpeg` or `webp`. If you leave it out, the ending of `--output` decides. |
+| `--resolution` | not set | Ready-made size: `1k` (1920x1080), `2k` (2560x1440) or `4k` (3840x2160). |
+| `--width` | `1920` | Width in pixels. Use it instead of `--resolution`. |
+| `--height` | `1080` | Height in pixels. Use it instead of `--resolution`. |
 | `--scale` | `2` | Draws the picture this many times larger, then shrinks it. Higher values give smoother lines but take longer. |
 | `--theme` | `classic` | Colours: `classic`, `ember`, `aurora`, `neon`, `moonlight` or `paper`. |
 | `--rotation` | `20` | Turns the butterfly counter-clockwise, in degrees. |
@@ -127,7 +129,8 @@ To see this list in the terminal, run `uv run lorentz-butterfly --help`.
 
 ## Tips for choosing values
 
-- **Match your screen.** For a 4K screen, use `--width 3840 --height 2160`. For a phone, try `--width 1080 --height 2400`.
+- **Match your screen.** For a 4K screen, use `--resolution 4k`. For a phone, try `--width 1080 --height 2400`.
+- **Pick a file type.** PNG keeps every detail but makes the largest files. For a smaller file, add `--format jpg` or `--format webp`.
 - **Start with the rotation.** `--rotation 0` gives an upright butterfly. `--rotation 180` turns it upside down.
 - **For a calmer picture,** use fewer lines, such as `--trajectories 6`. For a denser one, use 20 or more.
 - **Change `--rho` in small steps.** Values from 28 to 60 work well. Below about 25 the lines slowly settle down and the butterfly disappears. Far above 60 the curves can look angular.
@@ -146,6 +149,7 @@ The code is in `src/lorentz_butterfly`:
 
 - `simulation.py` calculates the paths.
 - `rendering.py` draws them.
+- `output.py` saves the image file.
 - `themes.py` holds the colours. Add an entry there to create a new theme.
 - `cli.py` reads the command line options.
 
