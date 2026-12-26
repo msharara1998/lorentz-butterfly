@@ -5,9 +5,20 @@ import math
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from lorentz_butterfly.output import (
+    FORMATS,
+    check_size,
+    resolve_output,
+    save_image,
+)
 from lorentz_butterfly.rendering import RenderSettings, render_wallpaper
 from lorentz_butterfly.simulation import LorenzParameters, simulate
 from lorentz_butterfly.themes import DEFAULT_THEME, THEMES
+
+DEFAULT_WIDTH = 1920
+DEFAULT_HEIGHT = 1080
+
+RESOLUTIONS = {"1k": (1920, 1080), "2k": (2560, 1440), "4k": (3840, 2160)}
 
 # An 8K image at the default scale needs about 133 million pixels, which is
 # already more than 1 GB of memory.
@@ -22,13 +33,22 @@ def main(argv: Sequence[str] | None = None) -> None:
     """
     parser = _build_parser()
     args = parser.parse_args(argv)
-    if args.width * args.height * args.scale**2 > MAX_CANVAS_PIXELS:
+    given = vars(args)
+    try:
+        width, height = _image_size(args)
+        output = resolve_output(
+            given.get("output"), given.get("format"), "lorenz_wallpaper"
+        )
+        check_size(output, width, height)
+    except ValueError as error:
+        parser.error(str(error))
+    if width * height * args.scale**2 > MAX_CANVAS_PIXELS:
         parser.error("the image is too large; use a smaller size or a lower --scale")
 
     parameters = LorenzParameters(sigma=args.sigma, rho=args.rho, beta=args.beta)
     settings = RenderSettings(
-        width=args.width,
-        height=args.height,
+        width=width,
+        height=height,
         scale=args.scale,
         rotation=args.rotation,
         theme=THEMES[args.theme],
@@ -40,11 +60,30 @@ def main(argv: Sequence[str] | None = None) -> None:
 
     image = render_wallpaper(trajectories, settings)
     try:
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        image.save(args.output)
+        save_image(image, output)
     except OSError as error:
-        parser.error(f"cannot save {args.output}: {error.strerror or error}")
-    print(f"Saved {args.output} ({args.width}x{args.height})")
+        parser.error(f"cannot save {output}: {error.strerror or error}")
+    print(f"Saved {output} ({width}x{height})")
+
+
+def _image_size(args: argparse.Namespace) -> tuple[int, int]:
+    """Decide the image size from the preset, or from the width and height.
+
+    Args:
+        args: Parsed options.
+
+    Returns:
+        Width and height in pixels.
+
+    Raises:
+        ValueError: If a preset is combined with a width or height.
+    """
+    given = vars(args)
+    if "resolution" not in given:
+        return given.get("width", DEFAULT_WIDTH), given.get("height", DEFAULT_HEIGHT)
+    if "width" in given or "height" in given:
+        raise ValueError("use either --resolution or --width and --height, not both")
+    return RESOLUTIONS[args.resolution]
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -59,18 +98,36 @@ def _build_parser() -> argparse.ArgumentParser:
     image = parser.add_argument_group("image")
     image.add_argument(
         "--output",
-        type=_png_path,
-        default=Path("lorenz_wallpaper.png"),
-        help="PNG file to write; an existing file is replaced",
+        type=Path,
+        default=argparse.SUPPRESS,
+        help="file to write; an existing file is replaced (default: lorenz_wallpaper)",
     )
     image.add_argument(
-        "--width", type=_whole_number(100, 16384), default=1920, help="width in pixels"
+        "--format",
+        type=str.lower,
+        choices=FORMATS,
+        default=argparse.SUPPRESS,
+        help="image type (default: the ending of --output, or png)",
+    )
+    image.add_argument(
+        "--resolution",
+        type=str.lower,
+        choices=RESOLUTIONS,
+        default=argparse.SUPPRESS,
+        help="size preset: "
+        + ", ".join(f"{name} is {w}x{h}" for name, (w, h) in RESOLUTIONS.items()),
+    )
+    image.add_argument(
+        "--width",
+        type=_whole_number(100, 16384),
+        default=argparse.SUPPRESS,
+        help=f"width in pixels, instead of --resolution (default: {DEFAULT_WIDTH})",
     )
     image.add_argument(
         "--height",
         type=_whole_number(100, 16384),
-        default=1080,
-        help="height in pixels",
+        default=argparse.SUPPRESS,
+        help=f"height in pixels, instead of --resolution (default: {DEFAULT_HEIGHT})",
     )
     image.add_argument(
         "--scale",
@@ -148,12 +205,3 @@ def _positive_number(text: str) -> float:
         msg = f"{text!r} is not above zero"
         raise argparse.ArgumentTypeError(msg)
     return value
-
-
-def _png_path(text: str) -> Path:
-    """Parse an output path and check that it names a PNG file."""
-    path = Path(text)
-    if path.suffix.lower() != ".png":
-        msg = f"{text!r} does not end in .png"
-        raise argparse.ArgumentTypeError(msg)
-    return path
